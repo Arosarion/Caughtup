@@ -1,8 +1,11 @@
 package com.example.caughtup.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -11,23 +14,33 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.caughtup.data.MovieRepository
+import com.example.caughtup.data.ShowRepository
 import com.example.caughtup.ui.components.BottomNavBar
-import com.example.caughtup.data.findEpisodeDetailByTitle
-import com.example.caughtup.data.findMovieDetailByTitle
-import com.example.caughtup.data.findShowDetailByTitle
+import com.example.caughtup.ui.components.DiscoverItem
+import com.example.caughtup.ui.components.EpisodeDetail
+import com.example.caughtup.ui.components.MovieDetail
+import com.example.caughtup.ui.components.ShowDetail
 import com.example.caughtup.ui.navigation.EPISODE_DETAIL_ROUTE
 import com.example.caughtup.ui.navigation.MOVIE_DETAIL_ROUTE
 import com.example.caughtup.ui.navigation.SHOW_DETAIL_ROUTE
 import com.example.caughtup.ui.navigation.Screen
+import com.example.caughtup.ui.screens.CalendarScreen
 import com.example.caughtup.ui.screens.EpisodeDetailScreen
-import com.example.caughtup.ui.screens.ExploreScreen
 import com.example.caughtup.ui.screens.MovieDetailScreen
 import com.example.caughtup.ui.screens.MovieScreen
 import com.example.caughtup.ui.screens.ProfileScreen
@@ -36,24 +49,59 @@ import com.example.caughtup.ui.screens.ShowsHomeScreen
 import com.example.caughtup.ui.screens.SplashScreen
 import com.example.caughtup.ui.theme.CaughtupBackground
 import com.example.caughtup.ui.theme.PrimaryWordColor
+import com.example.caughtup.ui.components.MediaType
+import com.example.caughtup.ui.components.ReleaseEntry
+import com.example.caughtup.ui.screens.SearchTitleScreen
+import java.time.YearMonth
+import android.util.Log
+import androidx.navigation.NavController
+import androidx.navigation.NavHostController
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import com.example.caughtup.ui.components.DiscoverState
+import com.example.caughtup.ui.navigation.EDIT_PROFILE_ROUTE
+import com.example.caughtup.ui.navigation.FOLLOW_LIST_ROUTE
+import com.example.caughtup.ui.navigation.LIST_COMPLETED
+import com.example.caughtup.ui.navigation.LIST_MY_LIST
+import com.example.caughtup.ui.navigation.PICK_FAVORITE_ROUTE
+import com.example.caughtup.ui.navigation.TITLE_LIST_ROUTE
+import com.example.caughtup.ui.screens.FollowListScreen
+import com.example.caughtup.ui.navigation.followListRoute
+import com.example.caughtup.ui.screens.EditProfileScreen
+import com.example.caughtup.ui.screens.TitleListScreen
+import com.example.caughtup.ui.screens.sampleProfile
+import com.example.caughtup.ui.navigation.RATINGS_ROUTE
+import com.example.caughtup.ui.navigation.USER_PROFILE_ROUTE
+import com.example.caughtup.ui.screens.MyRatingsScreen
+import com.example.caughtup.ui.screens.PersonItem
+import com.example.caughtup.ui.screens.sampleOtherProfile
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaughtupApp() {
     val navController = rememberNavController()
-
     // The splash screen owns the whole display briefly — no top bar, no bottom
     // nav bar while it's showing. Everything else keeps both, same as before.
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
     val showChrome = currentRoute != Screen.Splash.route
+    val showTopBar = showChrome
+            && currentRoute != Screen.Calendar.route
+            && currentRoute != FOLLOW_LIST_ROUTE
+            && currentRoute != Screen.Profile.route
+            && currentRoute != EDIT_PROFILE_ROUTE
+            && currentRoute != TITLE_LIST_ROUTE
+            && currentRoute != RATINGS_ROUTE
+            && currentRoute != USER_PROFILE_ROUTE
+    val showBottomBar = showChrome && currentRoute != EDIT_PROFILE_ROUTE
+    var favorites by remember { mutableStateOf(sampleProfile.favorites) }
 
     Scaffold(
         topBar = {
-            if (showChrome) {
+            if (showTopBar) {
                 TopAppBar(
                     title = { Text("Caughtup") },
                     actions = {
-                        IconButton(onClick = { /* TODO: release-date calendar, no-op for now */ }) {
+                        IconButton(onClick = { navController.navigate(Screen.Calendar.route){launchSingleTop = true} }) {
                             Icon(imageVector = Icons.Filled.DateRange, contentDescription = "Calendar")
                         }
                     },
@@ -64,7 +112,7 @@ fun CaughtupApp() {
                 )
             }
         },
-        bottomBar = { if (showChrome) BottomNavBar(navController = navController) }
+        bottomBar = { if (showBottomBar) BottomNavBar(navController = navController) }
     ) { innerPadding ->
         NavHost(
             navController = navController,
@@ -74,29 +122,260 @@ fun CaughtupApp() {
             composable(Screen.Splash.route) { SplashScreen(navController = navController) }
             composable(Screen.Shows.route) { ShowsHomeScreen(navController = navController) }
             composable(Screen.Movies.route) { MovieScreen(navController = navController) }
-            composable(Screen.Explore.route) { ExploreScreen() }
-            composable(Screen.Profile.route) { ProfileScreen() }
+            composable(Screen.Profile.route) {
+                ProfileScreen(
+                    navController = navController,
+                    profile = sampleProfile.copy(favorites = favorites),
+                    onEditClick = { navController.navigate(EDIT_PROFILE_ROUTE) },
+                    onAddFavoriteClick = { navController.navigate(PICK_FAVORITE_ROUTE) }
+                )
+            }
+            composable(PICK_FAVORITE_ROUTE) {
+                SearchTitleScreen(
+                    navController = navController,
+                    onPick = { item ->
+                        val alreadyThere = favorites.any { it.tmdbId == item.tmdbId && it.type == item.type }
+                        if (!alreadyThere) favorites = favorites + item
+                        navController.popBackStack()
+                    }
+                )
+            }
+            composable(
+                route = FOLLOW_LIST_ROUTE,
+                arguments = listOf(navArgument("tab") { type = NavType.IntType })
+            ) { backStackEntry ->
+                val tab = backStackEntry.arguments?.getInt("tab") ?: 0
+                FollowListScreen(
+                    navController = navController,
+                    startTab = tab,
+                    following = listOf(
+                        PersonItem("Chrome Guy", "@cosmic_drifter"),
+                        PersonItem("Gina", "@gina_meladina")
+                    ),
+                    followers = listOf(
+                        PersonItem("Jordan_K", "@chief12Jordan", isFollowing = false)
+                    )
+                )
+            }
+            composable(Screen.Explore.route) {
+                var discover by remember { mutableStateOf(DiscoverState()) }
+
+                LaunchedEffect(Unit) {
+                    discover = coroutineScope {
+                        val newShows = async { loadRow("newShows") { ShowRepository.fetchNewShows() } }
+                        val popularShows = async { loadRow("popularShows") { ShowRepository.fetchPopularShows() } }
+                        val trendingShows = async { loadRow("trendingShows") { ShowRepository.fetchTrendingShows() } }
+                        val anticipatedShows = async { loadRow("anticipatedShows") { ShowRepository.fetchAnticipatedShows() } }
+                        val newMovies = async { loadRow("newMovies") { MovieRepository.fetchNewMovies() } }
+                        val popularMovies = async { loadRow("popularMovies") { MovieRepository.fetchPopularMovies() } }
+                        val trendingMovies = async { loadRow("trendingMovies") { MovieRepository.fetchTrendingMovies() } }
+                        val anticipatedMovies = async { loadRow("anticipatedMovies") { MovieRepository.fetchAnticipatedMovies() } }
+
+                        DiscoverState(
+                            newShows = newShows.await(),
+                            popularShows = popularShows.await(),
+                            trendingShows = trendingShows.await(),
+                            anticipatedShows = anticipatedShows.await(),
+                            newMovies = newMovies.await(),
+                            popularMovies = popularMovies.await(),
+                            trendingMovies = trendingMovies.await(),
+                            anticipatedMovies = anticipatedMovies.await()
+                        )
+                    }
+                }
+
+                SearchTitleScreen(navController = navController, state = discover)
+            }
+
             composable(
                 route = SHOW_DETAIL_ROUTE,
-                arguments = listOf(navArgument("title") { type = NavType.StringType })
+                arguments = listOf(navArgument("tvId") { type = NavType.IntType })
             ) { backStackEntry ->
-                val title = backStackEntry.arguments?.getString("title")
-                ShowDetailScreen(show = findShowDetailByTitle(title), navController = navController)
+                val tvId = backStackEntry.arguments?.getInt("tvId") ?: -1
+
+                // Which season is currently displayed — starts at 1, but changes
+                // whenever the user picks a different one from ShowDetailScreen's
+                // season dropdown, which re-triggers the LaunchedEffect below to
+                // fetch that season's real episode list from TMDB.
+                var selectedSeason by remember(tvId) { mutableStateOf(1) }
+                var show by remember(tvId) { mutableStateOf<ShowDetail?>(null) }
+                var failed by remember(tvId) { mutableStateOf(false) }
+
+                LaunchedEffect(tvId, selectedSeason) {
+                    failed = false
+                    show = null
+                    try {
+                        show = ShowRepository.fetchShowDetail(tvId, selectedSeason)
+                    } catch (e: Exception) {
+                        failed = true
+                    }
+                }
+
+                when {
+                    show != null -> ShowDetailScreen(
+                        show = show,
+                        tvId = tvId,
+                        selectedSeason = selectedSeason,
+                        onSeasonChange = { selectedSeason = it },
+                        navController = navController
+                    )
+                    failed -> LoadFailedMessage("Couldn't load this show. Check your connection and try again.")
+                    else -> LoadingSpinner()
+                }
             }
+
             composable(
                 route = EPISODE_DETAIL_ROUTE,
-                arguments = listOf(navArgument("title") { type = NavType.StringType })
+                arguments = listOf(navArgument("episodeKey") { type = NavType.StringType })
             ) { backStackEntry ->
-                val title = backStackEntry.arguments?.getString("title")
-                EpisodeDetailScreen(episode = findEpisodeDetailByTitle(title), navController = navController)
+                val episodeKey = backStackEntry.arguments?.getString("episodeKey")
+                val parsed = episodeKey?.let { ShowRepository.parseEpisodeRouteKey(it) }
+
+                var episode by remember(episodeKey) { mutableStateOf<EpisodeDetail?>(null) }
+                var failed by remember(episodeKey) { mutableStateOf(false) }
+
+                LaunchedEffect(episodeKey) {
+                    failed = false
+                    episode = null
+                    if (parsed == null) {
+                        failed = true
+                        return@LaunchedEffect
+                    }
+                    val (tvId, season, episodeNumber) = parsed
+                    try {
+                        episode = ShowRepository.fetchEpisodeDetail(tvId, season, episodeNumber)
+                    } catch (e: Exception) {
+                        failed = true
+                    }
+                }
+
+                when {
+                    episode != null -> EpisodeDetailScreen(episode = episode, navController = navController)
+                    failed -> LoadFailedMessage("Couldn't load this episode. Check your connection and try again.")
+                    else -> LoadingSpinner()
+                }
             }
+
             composable(
                 route = MOVIE_DETAIL_ROUTE,
-                arguments = listOf(navArgument("title") { type = NavType.StringType })
+                arguments = listOf(navArgument("movieId") { type = NavType.IntType })
             ) { backStackEntry ->
-                val title = backStackEntry.arguments?.getString("title")
-                MovieDetailScreen(movie = findMovieDetailByTitle(title), navController = navController)
+                val movieId = backStackEntry.arguments?.getInt("movieId") ?: -1
+
+                var movie by remember(movieId) { mutableStateOf<MovieDetail?>(null) }
+                var failed by remember(movieId) { mutableStateOf(false) }
+
+                LaunchedEffect(movieId) {
+                    failed = false
+                    movie = null
+                    try {
+                        movie = MovieRepository.fetchMovieDetail(movieId)
+                    } catch (e: Exception) {
+                        failed = true
+                    }
+                }
+
+                when {
+                    movie != null -> MovieDetailScreen(
+                        movie = movie,
+                        movieId = movieId,
+                        navController = navController
+                    )
+                    failed -> LoadFailedMessage("Couldn't load this movie. Check your connection and try again.")
+                    else -> LoadingSpinner()
+                }
+            }
+
+            composable(Screen.Calendar.route) {
+                var selectedMonth by remember { mutableStateOf(YearMonth.now()) }
+                var releases by remember { mutableStateOf<List<ReleaseEntry>>(emptyList()) }
+
+                LaunchedEffect(selectedMonth) {
+                    releases = try {
+                        val movies = MovieRepository.fetchReleasesForMonth(selectedMonth)
+                        val shows = ShowRepository.fetchShowPremieresForMonth(selectedMonth)
+                        (movies + shows).sortedBy { it.releaseDate }
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+                }
+
+                CalendarScreen(
+                    navController = navController,
+                    releases = releases,
+                    selectedMonth = selectedMonth,
+                    onMonthChange = { selectedMonth = it }
+                )
+            }
+
+            composable(
+                route = TITLE_LIST_ROUTE,
+                arguments = listOf(navArgument("kind") { type = NavType.StringType })
+            ) { entry ->
+                val sample = sampleProfile.favorites          // temporary until the database exists
+                when (entry.arguments?.getString("kind")) {
+                    LIST_MY_LIST -> TitleListScreen(
+                        navController, "My List", sample, "Your list is empty."
+                    )
+                    LIST_COMPLETED -> TitleListScreen(
+                        navController, "Completed Titles", sample, "Nothing completed yet."
+                    )
+
+                }
+            }
+
+            composable(
+                route = RATINGS_ROUTE,
+                arguments = listOf(navArgument("userKey") { type = NavType.StringType })
+            ) { entry ->
+                val userKey = entry.arguments?.getString("userKey")
+                val isMine = userKey == sampleProfile.handle.removePrefix("@")
+                // later: look the user up by userKey
+                MyRatingsScreen(
+                    navController = navController,
+                    owner = if (isMine) null else sampleOtherProfile
+                )
+            }
+
+            composable(
+                route = USER_PROFILE_ROUTE,
+                arguments = listOf(navArgument("userKey") { type = NavType.StringType })
+            ) { entry ->
+                // later: load the profile for entry.arguments?.getString("userKey")
+                ProfileScreen(
+                    navController = navController,
+                    profile = sampleOtherProfile,
+                    isOwner = false
+                )
             }
         }
     }
 }
+
+// Small shared pieces for the three detail routes above — all three need the same
+// "still loading" / "network call failed" placeholders while real data comes in.
+@Composable
+private fun LoadingSpinner() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = PrimaryWordColor)
+    }
+}
+
+@Composable
+private fun LoadFailedMessage(message: String) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(text = message, color = Color.White)
+    }
+}
+
+
+private suspend fun loadRow(
+    name: String,
+    block: suspend () -> List<DiscoverItem>
+): List<DiscoverItem> =
+    try {
+        block().also { Log.d("Discover", "$name -> ${it.size} items") }
+    } catch (e: Exception) {
+        Log.e("Discover", "$name failed", e)
+        emptyList()
+    }

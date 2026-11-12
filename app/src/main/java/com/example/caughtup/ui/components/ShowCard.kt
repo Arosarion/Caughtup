@@ -53,7 +53,14 @@ data class ShowPreview(
     val posterRes: Int? = null,
     // TODO: wire this to real watched-state once there's a data layer.
     // For now it's just display-only — tapping it doesn't do anything yet.
-    val isWatched: Boolean = false
+    val isWatched: Boolean = false,
+    // TMDB's real numeric movie id — used by MOVIE cards. null means "no real
+    // movie linked yet," and the card simply doesn't navigate anywhere when tapped.
+    val tmdbId: Int? = null,
+    // Used by SHOW cards instead of tmdbId, since an episode needs three numbers
+    // (show id, season, episode) not one. Same compact format ShowRepository itself
+    // produces, e.g. "95350-S1E4" — null means "no real episode linked yet."
+    val episodeRouteKey: String? = null
 )
 
 @Composable

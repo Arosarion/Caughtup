@@ -2,12 +2,14 @@ package com.example.caughtup.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,14 +51,27 @@ import coil.compose.AsyncImage
 import com.example.caughtup.ui.components.CastMember
 import com.example.caughtup.ui.components.MovieDetail
 import com.example.caughtup.ui.theme.HighlightedColor
+import com.example.caughtup.ui.theme.PrimaryWordColor
 import com.example.caughtup.ui.theme.SecWordColor
+import androidx.navigation.compose.rememberNavController
+import com.example.caughtup.ui.theme.CaughtupTheme
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.caughtup.data.local.entity.TitleStatus
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.example.caughtup.ui.components.MediaType
 
-// Mirrors ShowDetailScreen.kt's structure closely, minus anything season/episode
-// related (no season selector, no Episodes list) and with the episode page's
-// "Rate the Episode" pills reused here as "Rate the Movie". Sub-composables kept
-// private/local to this file, same pattern used for ShowDetailScreen.
 @Composable
-fun MovieDetailScreen(movie: MovieDetail?, navController: NavController) {
+fun MovieDetailScreen(
+    movie: MovieDetail?,
+    movieId: Int,
+    navController: NavController,
+    vm: TrackViewModel = viewModel()
+) {
+
     if (movie == null) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -67,13 +82,20 @@ fun MovieDetailScreen(movie: MovieDetail?, navController: NavController) {
         return
     }
 
-    var isInWatchlist by remember { mutableStateOf(movie.isInWatchlist) }
-    var isWatched by remember { mutableStateOf(movie.isWatched) }
+    val tracked by vm.observeMovie(movieId).collectAsState(initial = null)
+    val isInWatchlist = tracked != null
+    val isWatched = tracked?.status == TitleStatus.COMPLETED
+    val onBookmarkTap: () -> Unit = {
+        if (isInWatchlist) vm.removeMovie(movieId)
+        else vm.saveMovie(movie, movieId, TitleStatus.WATCHLIST)
+    }
+    val favVm: FavoritesViewModel = viewModel()
+    val isFavorite by favVm.isFavorite(movieId, MediaType.MOVIE).collectAsState(initial = false)
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF13131F))
+            .background(Color(0xFF000000))
     ) {
         item {
             Box(
@@ -102,7 +124,7 @@ fun MovieDetailScreen(movie: MovieDetail?, navController: NavController) {
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xCC13131F))
+                                colors = listOf(Color.Transparent, Color(0xCC000000))
                             )
                         )
                 )
@@ -118,11 +140,27 @@ fun MovieDetailScreen(movie: MovieDetail?, navController: NavController) {
                         tint = Color.White,
                         onClick = { navController.popBackStack() }
                     )
-                    CircleIconButton(
-                        icon = if (isInWatchlist) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                        tint = if (isInWatchlist) HighlightedColor else Color.White,
-                        onClick = { isInWatchlist = !isInWatchlist }
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircleIconButton(
+                            icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            tint = if (isFavorite) Color.Red else Color.White,
+                            onClick = {
+                                favVm.toggle(
+                                    tmdbId = movieId,
+                                    type = MediaType.MOVIE,
+                                    title = movie.title,
+                                    year = movie.year.toString(),
+                                    posterUrl = movie.heroUrl,
+                                    currentlyFavorite = isFavorite
+                                )
+                            }
+                        )
+                        CircleIconButton(
+                            icon = if (isInWatchlist) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                            tint = if (isInWatchlist) HighlightedColor else Color.White,
+                            onClick = onBookmarkTap
+                        )
+                    }
                 }
             }
         }
@@ -172,15 +210,27 @@ fun MovieDetailScreen(movie: MovieDetail?, navController: NavController) {
                         text = "In Watchlist",
                         icon = if (isInWatchlist) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                         isActive = isInWatchlist,
-                        modifier = Modifier.weight(1f),
-                        onClick = { isInWatchlist = !isInWatchlist }
+                        modifier = Modifier.weight(1f)
+                            .border(
+                                width = 1.dp,
+                                color = Color.White,
+                                shape = RoundedCornerShape(12.dp)
+                            ),
+                        onClick = onBookmarkTap
                     )
                     ActionButton(
                         text = "Mark Watched",
                         icon = if (isWatched) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
                         isActive = isWatched,
-                        modifier = Modifier.weight(1f),
-                        onClick = { isWatched = !isWatched }
+                        modifier = Modifier.weight(1f)
+                            .border(
+                                width = 1.dp,
+                                color = Color.White,
+                                shape = RoundedCornerShape(12.dp)
+                            ),
+                        onClick = {
+                            vm.saveMovie(movie, movieId, if (isWatched) TitleStatus.WATCHLIST else TitleStatus.COMPLETED)
+                        }
                     )
                 }
 
@@ -268,7 +318,7 @@ private fun GenreChip(text: String) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(Color(0xFF1F1F33))
+            .background(Color(0xFF000000))
             .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
         Text(text = text, color = SecWordColor, fontSize = 13.sp)
@@ -286,7 +336,7 @@ private fun ActionButton(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (isActive) HighlightedColor.copy(alpha = 0.15f) else Color(0xFF1F1F33))
+            .background(if (isActive) HighlightedColor.copy(alpha = 0.15f) else Color(0xFF000000))
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -333,7 +383,7 @@ private fun CastMemberItem(member: CastMember) {
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF1F1F33)),
+                    .background(Color(0xFF000000)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -352,21 +402,25 @@ private fun CastMemberItem(member: CastMember) {
     }
 }
 
+
 @Composable
 private fun RatingPill(label: String, modifier: Modifier = Modifier) {
     var selected by remember { mutableStateOf(false) }
-    Box(
+
+    Column(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) HighlightedColor else Color(0xFF1F1F33))
-            .clickable { selected = !selected }
+            .border(1.dp, SecWordColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+            .background(if(selected) HighlightedColor else Color(0xFF000000))
             .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = label,
-            color = if (selected) Color.Black else SecWordColor,
-            fontSize = 12.sp
+        Icon(
+            imageVector = Icons.Filled.Star,
+            contentDescription = null,
+            tint = Color(0xFFFFC107),
+            modifier = Modifier.size(18.dp)
         )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(text = label, color = PrimaryWordColor, fontSize = 11.sp)
     }
 }

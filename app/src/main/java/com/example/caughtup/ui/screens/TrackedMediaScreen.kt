@@ -23,7 +23,6 @@ import com.example.caughtup.ui.components.ShowCard
 import com.example.caughtup.ui.components.ShowPreview
 import com.example.caughtup.ui.navigation.episodeDetailRoute
 import com.example.caughtup.ui.navigation.movieDetailRoute
-import com.example.caughtup.ui.navigation.showDetailRoute
 import com.example.caughtup.ui.theme.HighlightedColor
 import com.example.caughtup.ui.theme.PrimaryWordColor
 import com.example.caughtup.ui.theme.SecWordColor
@@ -112,12 +111,23 @@ fun TrackedMediaScreen(
                 ShowCard(
                     show = show,
                     onClick = {
-
-                        val route = when (section.kind) {
-                            MediaKind.SHOW -> episodeDetailRoute(show.title)
-                            MediaKind.MOVIE -> movieDetailRoute(show.title)
+                        when (section.kind) {
+                            MediaKind.SHOW -> {
+                                // Cards without a real episode key simply don't navigate
+                                // yet — no-op rather than crash or open the wrong episode.
+                                show.episodeRouteKey?.let { key ->
+                                    navController.navigate(episodeDetailRoute(key))
+                                }
+                            }
+                            MediaKind.MOVIE -> {
+                                // Cards without a real TMDB id (e.g. the "Obsession" sample
+                                // placeholder) simply don't navigate yet — no-op rather than
+                                // crash or open the wrong movie.
+                                show.tmdbId?.let { id ->
+                                    navController.navigate(movieDetailRoute(id))
+                                }
+                            }
                         }
-                        navController.navigate(route)
                     }
                 )
             }

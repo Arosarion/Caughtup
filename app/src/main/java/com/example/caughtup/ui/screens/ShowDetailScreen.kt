@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,43 +22,57 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import androidx.navigation.compose.rememberNavController
 import coil.compose.AsyncImage
+import com.example.caughtup.data.local.entity.TitleStatus
 import com.example.caughtup.ui.components.EpisodeRow
 import com.example.caughtup.ui.components.ShowDetail
 import com.example.caughtup.ui.navigation.episodeDetailRoute
-import com.example.caughtup.ui.theme.CaughtupTheme
 import com.example.caughtup.ui.theme.HighlightedColor
-import com.example.caughtup.ui.theme.PrimaryWordColor
 import com.example.caughtup.ui.theme.SecWordColor
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import com.example.caughtup.ui.components.MediaType
 
-// The TV-show OVERVIEW page — season/genre info, watchlist/watched toggles, synopsis,
-// and the full episode list (each row routes into EpisodeDetailScreen for that episode).
-// Distinct from EpisodeDetailScreen (one episode) and the future movie-detail screen
-// (movies have no seasons/episodes, so they need their own layout, not this one).
 @Composable
-fun ShowDetailScreen(show: ShowDetail?, navController: NavController) {
+fun ShowDetailScreen(
+    show: ShowDetail?,
+    tvId: Int,
+    navController: NavController,
+    onSeasonChange: (Int) -> Unit,
+    selectedSeason: Int,
+    vm: TrackViewModel = viewModel()
+) {
     if (show == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(text = "Couldn't find that show.", color = SecWordColor, fontSize = 16.sp)
@@ -67,9 +80,36 @@ fun ShowDetailScreen(show: ShowDetail?, navController: NavController) {
         return
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    val tracked by vm.observeShow(tvId).collectAsState(initial = null)
+    val watchedRows by vm.observeWatched(tvId).collectAsState(initial = emptyList())
+    val watchedKeys = remember(watchedRows) {
+        watchedRows.map { it.season to it.episode }.toSet()
+    }
+
+    val satus = tracked?.status
+    val isInWatchlist = satus == TitleStatus.WATCHLIST || satus == TitleStatus.WATCHING
+    val isWatched = satus == TitleStatus.COMPLETED
+
+    // The first episode of the shown season that isn't watched yet gets the blue "Next Up" border.
+    val nextUpNumber: Int? =
+        if (isInWatchlist && !isWatched) {
+            show.episodes.firstOrNull { (selectedSeason to it.episodeNumber) !in watchedKeys }?.episodeNumber
+        } else null
+
+    val onBookmarkTap: () -> Unit = { vm.toggleWatchlist(show, tvId, isInWatchlist) }
+    val onMarkWatchedTap: () -> Unit = {
+        if (isWatched) vm.unmarkShowWatched(show, tvId) else vm.markShowWatched(show, tvId)
+    }
+
+    val favVm: FavoritesViewModel = viewModel()
+    val isFavorite by favVm.isFavorite(tvId, MediaType.SHOW).collectAsState(initial = false)
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF000000))
+    ) {
         item {
-            // Hero image with back/bookmark icons in circular backdrops, matching Figma.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -79,17 +119,27 @@ fun ShowDetailScreen(show: ShowDetail?, navController: NavController) {
                     Image(
                         painter = painterResource(id = show.heroRes),
                         contentDescription = show.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
                     )
                 } else {
                     AsyncImage(
                         model = show.heroUrl,
                         contentDescription = show.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
                     )
                 }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color(0xCC000000))
+                            )
+                        )
+                )
 
                 Row(
                     modifier = Modifier
@@ -99,183 +149,275 @@ fun ShowDetailScreen(show: ShowDetail?, navController: NavController) {
                 ) {
                     CircleIconButton(
                         icon = Icons.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        tint = Color.White,
                         onClick = { navController.popBackStack() }
                     )
-                    // TODO: wire up real bookmarking once there's a data layer — no-op for now.
-                    CircleIconButton(
-                        icon = if (show.isInWatchlist) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                        contentDescription = "Save show",
-                        onClick = { },
-                        tint = if (show.isInWatchlist) HighlightedColor else Color.White
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircleIconButton(
+                            icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            tint = if (isFavorite) Color.Red else Color.White,
+                            onClick = {
+                                favVm.toggle(
+                                    tmdbId = tvId,
+                                    type = MediaType.SHOW,
+                                    title = show.title,
+                                    year = "",
+                                    posterUrl = show.heroUrl,
+                                    currentlyFavorite = isFavorite
+                                )
+                            }
+                        )
+                        CircleIconButton(
+                            icon = if (isInWatchlist) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                            tint = if (isInWatchlist) HighlightedColor else Color.White,
+                            onClick = onBookmarkTap
+                        )
+                    }
                 }
             }
         }
 
         item {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
                 Text(
                     text = show.title,
-                    color = PrimaryWordColor,
+                    color = Color.White,
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         imageVector = Icons.Filled.Star,
                         contentDescription = null,
-                        tint = Color(0xFFFFC107),
+                        tint = HighlightedColor,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    val seasonWord = if (show.seasonCount == 1) "Season" else "Seasons"
                     Text(
-                        text = "${show.rating} · ${show.seasonCount} $seasonWord (${show.episodeCount} Ep) · ${show.network}",
+                        text = " ${show.rating} · ${show.seasonCount} season${if (show.seasonCount == 1) "" else "s"} · ${show.network}",
                         color = SecWordColor,
-                        fontSize = 13.sp
+                        fontSize = 14.sp
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
                 Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    show.genres.forEach { genre ->
-                        GenreChip(genre)
+                    show.genres.forEach { genre -> GenreChip(text = genre) }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ActionButton(
+                        text = "In Watchlist",
+                        icon = if (isInWatchlist) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                        isActive = isInWatchlist,
+                        modifier = Modifier.weight(1f).border(
+                            width = 1.dp,
+                            color = Color.White,
+                            shape = RoundedCornerShape(12.dp)
+                        ),
+                        onClick = onBookmarkTap
+                    )
+                    ActionButton(
+                        text = "Mark Watched",
+                        icon = if (isWatched) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                        isActive = isWatched,
+                        modifier = Modifier.weight(1f).border(
+                            width = 1.dp,
+                            color = Color.White,
+                            shape = RoundedCornerShape(12.dp)
+                        ),
+                        onClick = onMarkWatchedTap
+                    )
+                }
+
+                // Season dropdown: picking one calls onSeasonChange, which CaughtupApp uses
+                // to re-fetch that season's episode list from TMDB.
+                var seasonMenuExpanded by remember { mutableStateOf(false) }
+                Box(
+                    modifier = Modifier.padding(top = 16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF000000))
+                            .border(
+                                width = 1.dp,
+                                color = Color.White,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable { seasonMenuExpanded = true }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(text = show.currentSeasonLabel, color = Color.White, fontSize = 14.sp)
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDropDown,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = seasonMenuExpanded,
+                        onDismissRequest = { seasonMenuExpanded = false }
+                    ) {
+                        (1..show.seasonCount).forEach { seasonNumber ->
+                            DropdownMenuItem(
+                                text = { Text("Season $seasonNumber") },
+                                onClick = {
+                                    seasonMenuExpanded = false
+                                    if (seasonNumber != selectedSeason) {
+                                        onSeasonChange(seasonNumber)
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // TODO: both buttons are display-only until there's a data layer.
-                    ActionButton(
-                        label = "In Watchlist",
-                        icon = if (show.isInWatchlist) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                        active = show.isInWatchlist,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ActionButton(
-                        label = "Mark Watched",
-                        icon = if (show.isWatched) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                        active = show.isWatched,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                Text(
+                    text = "Synopsis",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 24.dp)
+                )
+                Text(
+                    text = show.synopsis,
+                    color = SecWordColor,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
 
-                Spacer(modifier = Modifier.height(14.dp))
-                // TODO: make this a real dropdown once there's more than one season of sample data.
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, SecWordColor.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-                        .clickable { }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text(text = show.currentSeasonLabel, color = PrimaryWordColor, fontSize = 13.sp)
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-                Text(text = "Synopsis", color = PrimaryWordColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(text = show.synopsis, color = SecWordColor, fontSize = 14.sp)
-
-                Spacer(modifier = Modifier.height(18.dp))
-                Text(text = "Episodes", color = PrimaryWordColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Episodes",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 24.dp)
+                )
             }
         }
 
         items(show.episodes) { episode ->
+            val watched = (selectedSeason to episode.episodeNumber) in watchedKeys
             EpisodeRowCard(
                 episode = episode,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                onClick = { navController.navigate(episodeDetailRoute(episode.routeKey)) }
+                isWatched = watched,
+                isNextUp = episode.episodeNumber == nextUpNumber,
+                onClick = { navController.navigate(episodeDetailRoute(episode.routeKey)) },
+                onToggleWatched = {
+                    vm.toggleEpisode(show, tvId, selectedSeason, episode.episodeNumber, !watched)
+                }
             )
         }
-
-        item { Spacer(modifier = Modifier.height(16.dp)) }
     }
 }
 
 @Composable
 private fun CircleIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    tint: Color = Color.White
+    tint: Color,
+    onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .size(40.dp)
-            .background(Color.Black.copy(alpha = 0.4f), CircleShape),
+            .clip(CircleShape)
+            .background(Color(0x66000000)),
         contentAlignment = Alignment.Center
     ) {
         IconButton(onClick = onClick) {
-            Icon(imageVector = icon, contentDescription = contentDescription, tint = tint)
+            Icon(imageVector = icon, contentDescription = null, tint = tint)
         }
     }
 }
 
 @Composable
-private fun GenreChip(label: String) {
-    Text(
-        text = label,
-        color = SecWordColor,
-        fontSize = 12.sp,
+private fun GenreChip(text: String) {
+    Box(
         modifier = Modifier
-            .border(1.dp, SecWordColor.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-    )
-}
-
-@Composable
-private fun ActionButton(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    active: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val color = if (active) HighlightedColor else SecWordColor
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, color.copy(alpha = if (active) 1f else 0.4f), RoundedCornerShape(10.dp))
-            .clickable { }
-            .padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xFF000000))
+            .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(text = label, color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(text = text, color = SecWordColor, fontSize = 13.sp)
     }
 }
 
 @Composable
-private fun EpisodeRowCard(episode: EpisodeRow, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val highlight = episode.isNextUp
+private fun ActionButton(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    isActive: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     Row(
         modifier = modifier
-            .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF1B1B2F))
+            .background(if (isActive) HighlightedColor.copy(alpha = 0.15f) else Color(0xFF000000))
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (isActive) HighlightedColor else SecWordColor,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = text,
+            color = if (isActive) HighlightedColor else SecWordColor,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(start = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun EpisodeRowCard(
+    episode: EpisodeRow,
+    isWatched: Boolean,
+    isNextUp: Boolean,
+    onClick: () -> Unit,
+    onToggleWatched: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
             .border(
-                width = if (highlight) 1.dp else 0.dp,
-                color = if (highlight) HighlightedColor else Color.Transparent,
+                width = 1.dp,
+                color = if (isNextUp) HighlightedColor else Color.White,
                 shape = RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
-            .padding(10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(width = 72.dp, height = 56.dp)
+                .width(96.dp)
+                .height(56.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF2A2A3D))
+                .background(Color(0xFF000000))
         ) {
             if (episode.thumbnailRes != null) {
                 Image(
@@ -294,18 +436,22 @@ private fun EpisodeRowCard(episode: EpisodeRow, modifier: Modifier = Modifier, o
             }
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp)
+        ) {
             Text(
                 text = "E${episode.episodeNumber} · ${episode.episodeTitle}",
-                color = PrimaryWordColor,
+                color = Color.White,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = if (highlight) "Next Up · ${episode.airDate}" else episode.airDate,
-                color = if (highlight) HighlightedColor else SecWordColor,
+                text = if (isNextUp) "Next Up · ${episode.airDate}" else episode.airDate,
+                color = if (isNextUp) HighlightedColor else SecWordColor,
                 fontSize = 12.sp
             )
         }
@@ -314,68 +460,40 @@ private fun EpisodeRowCard(episode: EpisodeRow, modifier: Modifier = Modifier, o
             Icon(
                 imageVector = Icons.Filled.Star,
                 contentDescription = null,
-                tint = Color(0xFFFFC107),
+                tint = HighlightedColor,
                 modifier = Modifier.size(14.dp)
             )
-            Spacer(modifier = Modifier.width(2.dp))
-            Text(text = episode.rating.toString(), color = SecWordColor, fontSize = 12.sp)
-            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = " ${episode.rating}",
+                color = SecWordColor,
+                fontSize = 12.sp
+            )
+        }
+
+        // The check is now a real button: a 40dp tap target around the 22dp circle.
+        Box(
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .size(40.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onToggleWatched),
+            contentAlignment = Alignment.Center
+        ) {
             Box(
                 modifier = Modifier
-                    .size(24.dp)
-                    .border(
-                        1.dp,
-                        if (episode.isWatched || highlight) HighlightedColor else SecWordColor.copy(alpha = 0.4f),
-                        CircleShape
-                    ),
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(if (isWatched) HighlightedColor else Color(0xFF000000))
+                    .border(1.dp, if (isWatched) HighlightedColor else SecWordColor, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.Check,
-                    contentDescription = if (episode.isWatched) "Watched" else "Mark as watched",
-                    tint = if (episode.isWatched || highlight) HighlightedColor else SecWordColor,
+                    contentDescription = if (isWatched) "Watched" else "Mark as watched",
+                    tint = if (isWatched) Color.White else SecWordColor,
                     modifier = Modifier.size(14.dp)
                 )
             }
         }
-    }
-}
-
-@Preview(showBackground = true, widthDp = 402, heightDp = 1000)
-@Composable
-private fun ShowDetailScreenPreview() {
-    CaughtupTheme {
-        ShowDetailScreen(
-            show = ShowDetail(
-                title = "Lanterns",
-                rating = 4.5,
-                seasonCount = 1,
-                episodeCount = 9,
-                network = "Apple TV+",
-                genres = listOf("Action", "Superhero", "Drama", "Mystery"),
-                currentSeasonLabel = "Season 1",
-                synopsis = "Lanterns follows new recruit John Stewart and Lantern legend Hal Jordan.",
-                episodes = listOf(
-                    EpisodeRow(
-                        routeKey = "Lanterns-E3",
-                        episodeNumber = 3,
-                        episodeTitle = "OutKast",
-                        airDate = "Aug 30, 2026",
-                        rating = 4.3,
-                        isWatched = true
-                    ),
-                    EpisodeRow(
-                        routeKey = "Lanterns-E4",
-                        episodeNumber = 4,
-                        episodeTitle = "The Weenie",
-                        airDate = "Sep 6, 2026",
-                        rating = 4.5,
-                        isNextUp = true
-                    )
-                ),
-                isInWatchlist = true
-            ),
-            navController = rememberNavController()
-        )
     }
 }

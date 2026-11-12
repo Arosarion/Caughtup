@@ -1,0 +1,186 @@
+package com.example.caughtup.ui.screens
+
+import android.app.Application
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
+import com.example.caughtup.data.ShowRepository
+import com.example.caughtup.data.local.AppDatabase
+import com.example.caughtup.data.local.entity.EpisodeProgress
+import com.example.caughtup.data.local.entity.TitleStatus
+import com.example.caughtup.data.local.entity.TrackedTitle
+import com.example.caughtup.ui.components.MediaType
+import com.example.caughtup.ui.components.MovieDetail
+import com.example.caughtup.ui.components.ShowDetail
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+private const val USER = 1   // the single local user
+
+/*
+ * A show has exactly ONE status in tracked_titles: WATCHLIST, WATCHING or COMPLETED.
+ * Changing the status moves it between lists, so it can never be in two at once.
+ *
+ *   bookmark (not in watchlist)  -> WATCHLIST (old watched episodes cleared)
+ *   bookmark (in watchlist)      -> removed completely
+ *   check ANY episode            -> WATCHING   (tracked automatically if it wasn't)
+ *   check the LAST episode       -> COMPLETED
+ *   un-check every episode       -> WATCHLIST
+ *   "Mark Watched"               -> every episode watched + COMPLETED
+ *   "Mark Watched" again         -> all episodes cleared + WATCHLIST
+ */
+class TrackViewModel(app: Application) : AndroidViewModel(app) {
+    private val db = AppDatabase.get(app)
+    private val dao = db.trackedTitleDao()
+    private val progressDao = db.episodeProgressDao()
+
+    // ---------- SHOWS ----------
+
+    fun observeShow(tvId: Int) = dao.observeOne(tvId, MediaType.SHOW)
+
+    fun observeWatched(tvId: Int) = progressDao.observeForShow(USER, tvId)
+
+    // true/false for ONE episode, given its route key ("95350-S1E4"). Used by the episode screen.
+    fun observeEpisodeWatched(routeKey: String): Flow<Boolean> {
+        val parsed = ShowRepository.parseEpisodeRouteKey(routeKey) ?: return flowOf(false)
+        val (tvId, season, episode) = parsed
+        return progressDao.observeForShow(USER, tvId).map { rows ->
+            rows.any { it.season == season && it.episode == episode }
+        }
+    }
+
+    // Creates the row if the show isn't tracked yet, otherwise only changes its status.
+    private suspend fun ensureTracked(show: ShowDetail, tvId: Int, status: TitleStatus) {
+        val existing = dao.get(USER, tvId, MediaType.SHOW)
+        if (existing == null) {
+            dao.upsert(
+                TrackedTitle(
+                    userId = USER,
+                    tmdbId = tvId,
+                    type = MediaType.SHOW,
+                    title = show.title,
+                    year = "",
+                    posterUrl = show.heroUrl,
+                    status = status
+                )
+            )
+        } else {
+            dao.setStatus(USER, tvId, MediaType.SHOW, status)
+        }
+    }
+
+    // inWatchlist = the show is currently WATCHLIST or WATCHING (NOT completed).
+    fun toggleWatchlist(show: ShowDetail, tvId: Int, inWatchlist: Boolean) {
+        viewModelScope.launch {
+            db.withTransaction {
+                if (inWatchlist) {
+                    progressDao.clearShow(USER, tvId)
+                    dao.remove(USER, tvId, MediaType.SHOW)
+                } else {
+                    // Not tracked, or COMPLETED: start fresh on the watchlist.
+                    progressDao.clearShow(USER, tvId)
+                    ensureTracked(show, tvId, TitleStatus.WATCHLIST)
+                }
+            }
+        }
+    }
+
+    private suspend fun applyEpisodeChange(
+        show: ShowDetail, tvId: Int, season: Int, episode: Int, nowWatched: Boolean
+    ) {
+        db.withTransaction {
+            if (nowWatched) {
+                progressDao.upsert(EpisodeProgress(USER, tvId, season, episode))
+            } else {
+                progressDao.remove(USER, tvId, season, episode)
+            }
+            val watchedCount = progressDao.countForShow(USER, tvId)
+            val status = when {
+                watchedCount == 0 -> TitleStatus.WATCHLIST
+                show.episodeCount in 1..watchedCount -> TitleStatus.COMPLETED
+                else -> TitleStatus.WATCHING
+            }
+            ensureTracked(show, tvId, status)
+        }
+    }
+
+    // The check circle on an episode row of the SHOW screen (we already have the ShowDetail).
+    fun toggleEpisode(show: ShowDetail, tvId: Int, season: Int, episode: Int, nowWatched: Boolean) {
+        viewModelScope.launch { applyEpisodeChange(show, tvId, season, episode, nowWatched) }
+    }
+
+    // The Mark Watched button on the EPISODE screen (only has the route key, so it looks the show up).
+    fun toggleEpisodeFromDetail(routeKey: String, nowWatched: Boolean) {
+        viewModelScope.launch {
+            val parsed = ShowRepository.parseEpisodeRouteKey(routeKey) ?: return@launch
+            val (tvId, season, episode) = parsed
+            try {
+                val show = ShowRepository.fetchShowDetail(tvId, season)
+                applyEpisodeChange(show, tvId, season, episode, nowWatched)
+            } catch (e: Exception) {
+                Log.e("CU_TOGGLE", "toggleEpisodeFromDetail failed", e)
+            }
+        }
+    }
+
+    // "Mark Watched": every episode of every season, then COMPLETED.
+    fun markShowWatched(show: ShowDetail, tvId: Int) {
+        viewModelScope.launch {
+            try {
+                val rows = mutableListOf<EpisodeProgress>()
+                for (season in 1..show.seasonCount) {
+                    val detail = ShowRepository.fetchShowDetail(tvId, season)
+                    detail.episodes.forEach { ep ->
+                        val parsed = ShowRepository.parseEpisodeRouteKey(ep.routeKey)
+                        if (parsed != null) {
+                            rows.add(EpisodeProgress(USER, tvId, parsed.second, parsed.third))
+                        }
+                    }
+                }
+                db.withTransaction {
+                    progressDao.upsertAll(rows)
+                    ensureTracked(show, tvId, TitleStatus.COMPLETED)
+                }
+            } catch (e: Exception) {
+                Log.e("CU_TOGGLE", "markShowWatched failed", e)
+            }
+        }
+    }
+
+    // Tapping "Mark Watched" a second time: start over, back on the watchlist.
+    fun unmarkShowWatched(show: ShowDetail, tvId: Int) {
+        viewModelScope.launch {
+            db.withTransaction {
+                progressDao.clearShow(USER, tvId)
+                ensureTracked(show, tvId, TitleStatus.WATCHLIST)
+            }
+        }
+    }
+
+    // ---------- MOVIES ----------
+
+    fun observeMovie(movieId: Int) = dao.observeOne(movieId, MediaType.MOVIE)
+
+    fun saveMovie(movie: MovieDetail, movieId: Int, status: TitleStatus) {
+        viewModelScope.launch {
+            dao.upsert(
+                TrackedTitle(
+                    userId = USER,
+                    tmdbId = movieId,
+                    type = MediaType.MOVIE,
+                    title = movie.title,
+                    year = movie.year.toString(),
+                    posterUrl = movie.heroUrl,
+                    status = status
+                )
+            )
+        }
+    }
+
+    fun removeMovie(movieId: Int) {
+        viewModelScope.launch { dao.remove(USER, movieId, MediaType.MOVIE) }
+    }
+}

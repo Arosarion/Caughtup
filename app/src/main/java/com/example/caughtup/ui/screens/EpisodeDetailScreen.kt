@@ -35,15 +35,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import coil.compose.AsyncImage
+import com.example.caughtup.data.ShowRepository
 import com.example.caughtup.ui.components.CastMember
 import com.example.caughtup.ui.components.EpisodeDetail
+import com.example.caughtup.ui.navigation.showDetailRoute
 import com.example.caughtup.ui.theme.CaughtupTheme
 import com.example.caughtup.ui.theme.HighlightedColor
 import com.example.caughtup.ui.theme.PrimaryWordColor
@@ -106,11 +108,21 @@ fun EpisodeDetailScreen(episode: EpisodeDetail?, navController: NavController) {
 
         item {
             Column(modifier = Modifier.padding(16.dp)) {
+                // Tapping the show's name opens its own overview page (ShowDetailScreen) —
+                // routeKey already encodes the show's TMDB id ("95350-S1E4"), so we just
+                // parse that back out rather than needing a separate field for it.
                 Text(
                     text = episode.showTitle,
                     color = PrimaryWordColor,
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier.clickable {
+                        val tvId = ShowRepository.parseEpisodeRouteKey(episode.routeKey)?.first
+                        if (tvId != null) {
+                            navController.navigate(showDetailRoute(tvId))
+                        }
+                    }
                 )
                 Text(
                     text = "Episode ${episode.episodeNumber} · ${episode.episodeTitle}",
@@ -265,31 +277,6 @@ private fun CastMemberItem(member: CastMember) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.width(64.dp)
-        )
-    }
-}
-
-@Preview(showBackground = true, widthDp = 402, heightDp = 874)
-@Composable
-private fun EpisodeDetailScreenPreview() {
-    CaughtupTheme {
-        EpisodeDetailScreen(
-            episode = EpisodeDetail(
-                routeKey = "Lanterns-E4",
-                showTitle = "Lanterns",
-                seasonNumber = 1,
-                episodeNumber = 4,
-                episodeTitle = "The Weenie",
-                runtimeMinutes = 52,
-                airDate = "Sep 6, 2026",
-                synopsis = "As the 48-hour deadline approaches, John develops a new plan.",
-                cast = listOf(
-                    CastMember(name = "Kyle Chandler"),
-                    CastMember(name = "Aaron Pierre")
-                ),
-                commentCount = 122
-            ),
-            navController = rememberNavController()
         )
     }
 }
