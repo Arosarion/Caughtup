@@ -7,9 +7,11 @@ This project is based on a pre-existing app named Bingers.
 Built with Kotlin and Jetpack Compose. Title data comes form [The Movie Database (TMDB)](https://www.themoviedb.org/), and your tracking data is stored on-device in a Room database.
 
 ---
-![[Pasted image 20261121094009.png]]
-![[Pasted image 20261121094112.png]]
-![[Pasted image 20261121094156.png]]
+<p align="center">
+  <img src="docs/screenshots/shows.png" width="220" />
+  <img src="docs/screenshots/show-detail.png" width="220" />
+  <img src="docs/screenshots/profile.png" width="220" />
+</p>
 
 ## Features
 ---
