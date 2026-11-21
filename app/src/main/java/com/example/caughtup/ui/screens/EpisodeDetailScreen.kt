@@ -50,20 +50,31 @@ import com.example.caughtup.ui.theme.CaughtupTheme
 import com.example.caughtup.ui.theme.HighlightedColor
 import com.example.caughtup.ui.theme.PrimaryWordColor
 import com.example.caughtup.ui.theme.SecWordColor
-
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 private val RATING_LABELS = listOf("Bad", "OK", "Good", "Great", "Perfect")
 
 // Reached by tapping a show card on the Shows tab (MediaKind.SHOW in TrackedMediaScreen).
 // Uses EpisodeDetail (not ShowPreview) since this page needs a lot more than a card does —
 // cast, rating options, runtime/air date, a comment count.
 @Composable
-fun EpisodeDetailScreen(episode: EpisodeDetail?, navController: NavController) {
+fun EpisodeDetailScreen(
+    episode: EpisodeDetail?,
+    navController: NavController,
+    vm: TrackViewModel = viewModel()
+) {
     if (episode == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(text = "Couldn't find that episode.", color = SecWordColor, fontSize = 16.sp)
         }
         return
     }
+
+    val rating by vm.observeEpisodeRating(episode.routeKey).collectAsState(initial = null)
+    val isWatched by vm.observeEpisodeWatched(episode.routeKey).collectAsState(initial = false)
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
@@ -132,17 +143,45 @@ fun EpisodeDetailScreen(episode: EpisodeDetail?, navController: NavController) {
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isWatched) HighlightedColor.copy(alpha = 0.15f) else Color(0xFF000000))
+                        .border(1.dp, Color.White, RoundedCornerShape(12.dp))
+                        .clickable { vm.toggleEpisodeFromDetail(episode.routeKey, !isWatched) }
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (isWatched) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                        contentDescription = null,
+                        tint = if (isWatched) HighlightedColor else SecWordColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Mark Watched",
+                        color = if (isWatched) HighlightedColor else SecWordColor,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
                 Text(text = "Rate the Episode", color = SecWordColor, fontSize = 13.sp)
                 Spacer(modifier = Modifier.height(8.dp))
-
-                // TODO: track which pill (if any) is selected and persist it once
-                // there's a data layer — these don't do anything yet.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    RATING_LABELS.forEach { label ->
-                        RatingPill(label = label, modifier = Modifier.weight(1f))
+                    RATING_LABELS.forEachIndexed { index, label ->
+                        val value = index + 1
+                        RatingPill(
+                            label = label,
+                            selected = rating == value,
+                            modifier = Modifier.weight(1f)
+                        ) { vm.rateEpisodeFromDetail(episode.routeKey, if (rating == value) null else value) }
                     }
                 }
 
@@ -217,10 +256,18 @@ fun EpisodeDetailScreen(episode: EpisodeDetail?, navController: NavController) {
 }
 
 @Composable
-private fun RatingPill(label: String, modifier: Modifier = Modifier) {
+private fun RatingPill(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     Column(
         modifier = modifier
-            .border(1.dp, SecWordColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) HighlightedColor.copy(alpha = 0.25f) else Color(0xFF000000))
+            .border(1.dp, if (selected) HighlightedColor else SecWordColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -234,7 +281,6 @@ private fun RatingPill(label: String, modifier: Modifier = Modifier) {
         Text(text = label, color = PrimaryWordColor, fontSize = 11.sp)
     }
 }
-
 @Composable
 private fun CastMemberItem(member: CastMember) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {

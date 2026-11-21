@@ -14,6 +14,7 @@ import com.example.caughtup.ui.components.MediaType
 import com.example.caughtup.ui.components.MovieDetail
 import com.example.caughtup.ui.components.ShowDetail
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -130,13 +131,20 @@ class TrackViewModel(app: Application) : AndroidViewModel(app) {
     fun markShowWatched(show: ShowDetail, tvId: Int) {
         viewModelScope.launch {
             try {
+                val existing = progressDao.observeForShow(USER, tvId).first()
+                    .associateBy { it.season to it.episode }
                 val rows = mutableListOf<EpisodeProgress>()
                 for (season in 1..show.seasonCount) {
                     val detail = ShowRepository.fetchShowDetail(tvId, season)
                     detail.episodes.forEach { ep ->
                         val parsed = ShowRepository.parseEpisodeRouteKey(ep.routeKey)
                         if (parsed != null) {
-                            rows.add(EpisodeProgress(USER, tvId, parsed.second, parsed.third))
+                            rows.add(
+                                EpisodeProgress(
+                                    USER, tvId, parsed.second, parsed.third,
+                                    rating = existing[parsed.second to parsed.third]?.rating
+                                )
+                            )
                         }
                     }
                 }
@@ -160,12 +168,43 @@ class TrackViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun observeEpisodeRating(routeKey: String): Flow<Int?> {
+        val parsed = ShowRepository.parseEpisodeRouteKey(routeKey) ?: return flowOf(null)
+        val (tvId, season, episode) = parsed
+        return progressDao.observeForShow(USER, tvId).map { rows ->
+            rows.firstOrNull { it.season == season && it.episode == episode }?.rating
+        }
+    }
+
+    // rating = null clears the rating (the episode stays watched). Rating also marks it watched.
+    fun rateEpisodeFromDetail(routeKey: String, rating: Int?) {
+        viewModelScope.launch {
+            val parsed = ShowRepository.parseEpisodeRouteKey(routeKey) ?: return@launch
+            val (tvId, season, episode) = parsed
+            try {
+                val show = ShowRepository.fetchShowDetail(tvId, season)
+                db.withTransaction {
+                    progressDao.upsert(EpisodeProgress(USER, tvId, season, episode, rating = rating))
+                    val watchedCount = progressDao.countForShow(USER, tvId)
+                    val status = when {
+                        show.episodeCount in 1..watchedCount -> TitleStatus.COMPLETED
+                        else -> TitleStatus.WATCHING
+                    }
+                    ensureTracked(show, tvId, status)
+                }
+            } catch (e: Exception) {
+                Log.e("CU_TOGGLE", "rateEpisodeFromDetail failed", e)
+            }
+        }
+    }
+
     // ---------- MOVIES ----------
 
     fun observeMovie(movieId: Int) = dao.observeOne(movieId, MediaType.MOVIE)
 
     fun saveMovie(movie: MovieDetail, movieId: Int, status: TitleStatus) {
         viewModelScope.launch {
+            val existing = dao.get(USER, movieId, MediaType.MOVIE)
             dao.upsert(
                 TrackedTitle(
                     userId = USER,
@@ -174,7 +213,30 @@ class TrackViewModel(app: Application) : AndroidViewModel(app) {
                     title = movie.title,
                     year = movie.year.toString(),
                     posterUrl = movie.heroUrl,
-                    status = status
+                    status = status,
+                    rating = existing?.rating,
+                    addedAt = existing?.addedAt ?: System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    // Rating a movie marks it COMPLETED. rating = null clears the rating only.
+    fun rateMovie(movie: MovieDetail, movieId: Int, rating: Int?) {
+        viewModelScope.launch {
+            val existing = dao.get(USER, movieId, MediaType.MOVIE)
+            dao.upsert(
+                TrackedTitle(
+                    userId = USER,
+                    tmdbId = movieId,
+                    type = MediaType.MOVIE,
+                    title = movie.title,
+                    year = movie.year.toString(),
+                    posterUrl = movie.heroUrl,
+                    status = if (rating != null) TitleStatus.COMPLETED
+                    else existing?.status ?: TitleStatus.WATCHLIST,
+                    rating = rating?.toDouble(),
+                    addedAt = existing?.addedAt ?: System.currentTimeMillis()
                 )
             )
         }

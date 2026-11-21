@@ -75,6 +75,15 @@ import com.example.caughtup.ui.navigation.USER_PROFILE_ROUTE
 import com.example.caughtup.ui.screens.MyRatingsScreen
 import com.example.caughtup.ui.screens.PersonItem
 import com.example.caughtup.ui.screens.sampleOtherProfile
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.caughtup.ui.screens.FavoritesViewModel
+import com.example.caughtup.ui.screens.FollowListViewModel
+import com.example.caughtup.ui.screens.TitleListViewModel
+import com.example.caughtup.ui.screens.RatingsViewModel
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.viewmodel.compose.viewModel
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,7 +102,6 @@ fun CaughtupApp() {
             && currentRoute != RATINGS_ROUTE
             && currentRoute != USER_PROFILE_ROUTE
     val showBottomBar = showChrome && currentRoute != EDIT_PROFILE_ROUTE
-    var favorites by remember { mutableStateOf(sampleProfile.favorites) }
 
     Scaffold(
         topBar = {
@@ -125,38 +133,38 @@ fun CaughtupApp() {
             composable(Screen.Profile.route) {
                 ProfileScreen(
                     navController = navController,
-                    profile = sampleProfile.copy(favorites = favorites),
+                    profile = sampleProfile,
                     onEditClick = { navController.navigate(EDIT_PROFILE_ROUTE) },
                     onAddFavoriteClick = { navController.navigate(PICK_FAVORITE_ROUTE) }
                 )
             }
             composable(PICK_FAVORITE_ROUTE) {
+                val favoritesVm: FavoritesViewModel = viewModel()
                 SearchTitleScreen(
                     navController = navController,
                     onPick = { item ->
-                        val alreadyThere = favorites.any { it.tmdbId == item.tmdbId && it.type == item.type }
-                        if (!alreadyThere) favorites = favorites + item
+                        favoritesVm.add(item)
                         navController.popBackStack()
                     }
                 )
             }
+
             composable(
                 route = FOLLOW_LIST_ROUTE,
                 arguments = listOf(navArgument("tab") { type = NavType.IntType })
             ) { backStackEntry ->
                 val tab = backStackEntry.arguments?.getInt("tab") ?: 0
+                val followVm: FollowListViewModel = viewModel()
+                val following by followVm.following.collectAsState()
+                val followers by followVm.followers.collectAsState()
                 FollowListScreen(
                     navController = navController,
                     startTab = tab,
-                    following = listOf(
-                        PersonItem("Chrome Guy", "@cosmic_drifter"),
-                        PersonItem("Gina", "@gina_meladina")
-                    ),
-                    followers = listOf(
-                        PersonItem("Jordan_K", "@chief12Jordan", isFollowing = false)
-                    )
+                    following = following,
+                    followers = followers
                 )
             }
+
             composable(Screen.Explore.route) {
                 var discover by remember { mutableStateOf(DiscoverState()) }
 
@@ -312,15 +320,18 @@ fun CaughtupApp() {
                 route = TITLE_LIST_ROUTE,
                 arguments = listOf(navArgument("kind") { type = NavType.StringType })
             ) { entry ->
-                val sample = sampleProfile.favorites          // temporary until the database exists
+                val listVm: TitleListViewModel = viewModel()
+                val myList by listVm.myList.collectAsState()
+                val completed by listVm.completed.collectAsState()
                 when (entry.arguments?.getString("kind")) {
                     LIST_MY_LIST -> TitleListScreen(
-                        navController, "My List", sample, "Your list is empty."
+                        navController, "My List", myList,
+                        "Your list is empty. Add shows and movies from Explore."
                     )
                     LIST_COMPLETED -> TitleListScreen(
-                        navController, "Completed Titles", sample, "Nothing completed yet."
+                        navController, "Completed Titles", completed,
+                        "Nothing completed yet."
                     )
-
                 }
             }
 
@@ -330,11 +341,19 @@ fun CaughtupApp() {
             ) { entry ->
                 val userKey = entry.arguments?.getString("userKey")
                 val isMine = userKey == sampleProfile.handle.removePrefix("@")
-                // later: look the user up by userKey
-                MyRatingsScreen(
-                    navController = navController,
-                    owner = if (isMine) null else sampleOtherProfile
-                )
+                if (isMine) {
+                    val ratingsVm: RatingsViewModel = viewModel()
+                    val ratedShows by ratingsVm.shows.collectAsState()
+                    val ratedMovies by ratingsVm.movies.collectAsState()
+                    MyRatingsScreen(
+                        navController = navController,
+                        owner = null,
+                        shows = ratedShows,
+                        movies = ratedMovies
+                    )
+                } else {
+                    MyRatingsScreen(navController = navController, owner = sampleOtherProfile)
+                }
             }
 
             composable(

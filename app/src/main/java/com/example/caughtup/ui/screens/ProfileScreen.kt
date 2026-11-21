@@ -81,16 +81,7 @@ val sampleProfile = ProfileInfo(
     name = "Marcus Vance",
     handle = "@vance_marcus",
     followers = 50,
-    following = 100,
-    titlesWatched = 342,
-    myListCount = 18,
-    completedCount = 47,
-    favorites = listOf(
-        DiscoverItem("Blade Runner 2049", "2017", null, tmdbId = 335984),
-        DiscoverItem("Monster", "2004", null, type = MediaType.SHOW),
-        DiscoverItem("Star Wars", "1977", null, tmdbId = 11),
-        DiscoverItem("The Penguin", "2024", null, type = MediaType.SHOW)
-    )
+    following = 100
 )
 
 val sampleOtherProfile = ProfileInfo(
@@ -136,6 +127,15 @@ fun ProfileScreen(
         if (isOwner) saved.map {
             DiscoverItem(it.title, it.year, it.posterUrl, tmdbId = it.tmdbId, type = it.type)
         } else profile.favorites
+    val profileVm: ProfileViewModel = viewModel()
+    val counts by profileVm.counts.collectAsState()
+    val profile = if (isOwner) profile.copy(
+        myListCount = counts.myList,
+        completedCount = counts.completed,
+        titlesWatched = counts.episodes,
+        followers = counts.followers,
+        following = counts.following
+    ) else profile
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -194,48 +194,34 @@ fun ProfileScreen(
                     }
                 }
 
-                Row(
-                    modifier = Modifier
-                        .padding(top = 12.dp)
-                        .clickable {
-                            navController.navigate(ratingsRoute(profile.handle.removePrefix("@")))
-                        },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "My ratings",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                    Icon(
-                        Icons.Filled.Star,
-                        contentDescription = null,
-                        tint = Color(0xFFFFC107),
-                        modifier = Modifier.padding(start = 4.dp).size(18.dp)
-                    )
-                }
 
-                Column(
+                Row(
                     modifier = Modifier
                         .padding(top = 16.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF151518))
                         .border(1.dp, Color(0xFF2A2A2D), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                        .clickable {
+                            navController.navigate(ratingsRoute(profile.handle.removePrefix("@")))
+                        }
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        "TITLES WATCHED",
-                        color = SecWordColor,
-                        fontSize = 12.sp
+                    Icon(
+                        Icons.Filled.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFFFC107),
+                        modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        profile.titlesWatched.toString(),
-                        color = HighlightedColor,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
+                        "My Ratings",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 10.dp)
                     )
                 }
+
 
                 Text(
                     "My Playlists & Lists",
@@ -266,7 +252,7 @@ fun ProfileScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(favoriteItems) { item ->
+                items(favoriteItems, key = { "${it.type}-${it.tmdbId}" }) { item ->
                     PosterTile(
                         title = item.title,
                         year = item.year,

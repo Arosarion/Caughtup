@@ -25,10 +25,21 @@ interface EpisodeProgressDao {
     @Query("SELECT COUNT(*) FROM episode_progress WHERE userId = :userId AND showId = :showId")
     suspend fun countForShow(userId: Int, showId: Int): Int
 
+    @Query("SELECT COUNT(*) FROM episode_progress WHERE userId = :userId")
+    fun observeTotalCount(userId: Int): Flow<Int>
+
     @Query("SELECT * FROM episode_progress WHERE userId = :userId AND showId = :showId")
     fun observeForShow(userId: Int, showId: Int): Flow<List<EpisodeProgress>>
 
     // NEW: every watched episode of every show (the Shows home screen needs all of them).
     @Query("SELECT * FROM episode_progress WHERE userId = :userId")
     fun observeAll(userId: Int): Flow<List<EpisodeProgress>>
+
+    @Query("UPDATE episode_progress SET rating = :rating WHERE userId = :userId AND showId = :showId AND season = :season AND episode = :episode")
+    suspend fun setRating(userId: Int, showId: Int, season: Int, episode: Int, rating: Int?)
+
+    @Query("SELECT showId, AVG(rating) AS avgRating FROM episode_progress WHERE userId = :userId AND rating IS NOT NULL GROUP BY showId")
+    fun observeShowAverages(userId: Int): Flow<List<ShowAverage>>
+
+    data class ShowAverage(val showId: Int, val avgRating: Double)
 }

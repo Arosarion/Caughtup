@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.example.caughtup.ui.components.MediaType
+import com.example.caughtup.ui.screens.RatingPill
 
 @Composable
 fun MovieDetailScreen(
@@ -83,8 +84,9 @@ fun MovieDetailScreen(
     }
 
     val tracked by vm.observeMovie(movieId).collectAsState(initial = null)
-    val isInWatchlist = tracked != null
+    val isInWatchlist = tracked?.status == TitleStatus.WATCHLIST || tracked?.status == TitleStatus.WATCHING
     val isWatched = tracked?.status == TitleStatus.COMPLETED
+    val myRating = tracked?.rating?.toInt()
     val onBookmarkTap: () -> Unit = {
         if (isInWatchlist) vm.removeMovie(movieId)
         else vm.saveMovie(movie, movieId, TitleStatus.WATCHLIST)
@@ -285,8 +287,13 @@ fun MovieDetailScreen(
                         .padding(top = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("Bad", "OK", "Good", "Great", "Perfect").forEach { label ->
-                        RatingPill(label = label, modifier = Modifier.weight(1f))
+                    listOf("Bad", "OK", "Good", "Great", "Perfect").forEachIndexed { index, label ->
+                        val value = index + 1
+                        RatingPill(
+                            label = label,
+                            selected = myRating == value,
+                            modifier = Modifier.weight(1f)
+                        ) { vm.rateMovie(movie, movieId, if (myRating == value) null else value) }
                     }
                 }
             }
@@ -404,13 +411,18 @@ private fun CastMemberItem(member: CastMember) {
 
 
 @Composable
-private fun RatingPill(label: String, modifier: Modifier = Modifier) {
-    var selected by remember { mutableStateOf(false) }
-
+private fun RatingPill(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     Column(
         modifier = modifier
-            .border(1.dp, SecWordColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
-            .background(if(selected) HighlightedColor else Color(0xFF000000))
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) HighlightedColor.copy(alpha = 0.25f) else Color(0xFF000000))
+            .border(1.dp, if (selected) HighlightedColor else SecWordColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

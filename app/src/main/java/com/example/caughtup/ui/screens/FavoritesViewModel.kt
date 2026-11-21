@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.caughtup.data.local.AppDatabase
 import com.example.caughtup.data.local.entity.Favorite
+import com.example.caughtup.ui.components.DiscoverItem
 import com.example.caughtup.ui.components.MediaType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,6 +51,23 @@ class FavoritesViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 )
             }
+        }
+    }
+
+    fun add(item: DiscoverItem) {
+        val id = item.tmdbId ?: return
+        viewModelScope.launch {
+            dao.add(
+                Favorite(
+                    userId = USER,
+                    tmdbId = id,
+                    type = item.type,
+                    title = item.title,
+                    year = item.year,
+                    posterUrl = item.posterUrl,
+                    addedAt = System.currentTimeMillis()
+                )
+            )
         }
     }
 }
