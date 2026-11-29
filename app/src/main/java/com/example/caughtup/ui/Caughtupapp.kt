@@ -83,12 +83,48 @@ import com.example.caughtup.ui.screens.TitleListViewModel
 import com.example.caughtup.ui.screens.RatingsViewModel
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
-
-
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import com.example.caughtup.ui.components.showToast
+import com.example.caughtup.ui.components.errorMessage
+import com.example.caughtup.ui.components.isOnline
+import com.example.caughtup.ui.components.showToast
+import kotlinx.coroutines.CancellationException
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaughtupApp() {
     val navController = rememberNavController()
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val main = Handler(Looper.getMainLooper())
+        var wasLost = false
+
+        if (!isOnline(context)) {
+            wasLost = true
+            showToast(context, "No internet connection. Some content can't be loaded.")
+        }
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: Network) {
+                wasLost = true
+                main.post { showToast(context, "No internet connection. Some content can't be loaded.") }
+            }
+            override fun onAvailable(network: Network) {
+                if (wasLost) {
+                    wasLost = false
+                    main.post { showToast(context, "Back online") }
+                }
+            }
+        }
+        cm.registerDefaultNetworkCallback(callback)
+        onDispose { cm.unregisterNetworkCallback(callback) }
+    }
     // The splash screen owns the whole display briefly — no top bar, no bottom
     // nav bar while it's showing. Everything else keeps both, same as before.
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
@@ -221,7 +257,9 @@ fun CaughtupApp() {
                     try {
                         show = ShowRepository.fetchShowDetail(tvId, selectedSeason)
                     } catch (e: Exception) {
+                        if(e is CancellationException) throw e
                         failed = true
+                        showToast(context, errorMessage(e, context, "this show"))
                     }
                 }
 
@@ -259,7 +297,9 @@ fun CaughtupApp() {
                     try {
                         episode = ShowRepository.fetchEpisodeDetail(tvId, season, episodeNumber)
                     } catch (e: Exception) {
+                        if (e is CancellationException) throw e
                         failed = true
+                        showToast(context, errorMessage(e, context, "this episode"))
                     }
                 }
 
@@ -285,7 +325,9 @@ fun CaughtupApp() {
                     try {
                         movie = MovieRepository.fetchMovieDetail(movieId)
                     } catch (e: Exception) {
+                        if (e is CancellationException) throw e
                         failed = true
+                        showToast(context, errorMessage(e, context, "this movie"))
                     }
                 }
 
@@ -401,6 +443,7 @@ private suspend fun loadRow(
     try {
         block().also { Log.d("Discover", "$name -> ${it.size} items") }
     } catch (e: Exception) {
+        if (e is CancellationException) throw e
         Log.e("Discover", "$name failed", e)
         emptyList()
     }
