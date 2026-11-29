@@ -129,7 +129,12 @@ fun ProfileScreen(
         } else profile.favorites
     val profileVm: ProfileViewModel = viewModel()
     val counts by profileVm.counts.collectAsState()
+    val user by profileVm.user.collectAsState()
     val profile = if (isOwner) profile.copy(
+        name = user?.displayName ?: profile.name,
+        handle = user?.let { "@${it.handle}" } ?: profile.handle,
+        avatarUrl = user?.avatarUri,
+        bannerUrl = user?.bannerUri,
         myListCount = counts.myList,
         completedCount = counts.completed,
         titlesWatched = counts.episodes,
@@ -200,9 +205,12 @@ fun ProfileScreen(
                         .padding(top = 16.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF151518))
-                        .border(1.dp, Color(0xFF2A2A2D), RoundedCornerShape(16.dp))
+                        .border(1.dp, Color(0xFF2A2A2D),
+                            RoundedCornerShape(16.dp))
                         .clickable {
-                            navController.navigate(ratingsRoute(profile.handle.removePrefix("@")))
+                            navController.navigate(ratingsRoute(
+                                if (isOwner) "me" else profile.handle.removePrefix("@")
+                            ))
                         }
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically

@@ -24,4 +24,13 @@ interface UserDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun saveAll(users: List<User>)
+
+    @Query("SELECT * FROM users WHERE userId = :id")
+    suspend fun get(id: Int): User?
+
+    @Query("SELECT * FROM users WHERE handle = :handle COLLATE NOCASE LIMIT 1")
+    suspend fun findByHandle(handle: String): User?
+
+    @Query("UPDATE users SET displayName = :name, handle = :handle, avatarUri = :avatar, bannerUri = :banner WHERE userId = :id")
+    suspend fun updateProfile(id: Int, name: String, handle: String, avatar: String?, banner: String?)
 }

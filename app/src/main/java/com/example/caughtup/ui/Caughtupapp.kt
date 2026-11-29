@@ -138,6 +138,12 @@ fun CaughtupApp() {
                     onAddFavoriteClick = { navController.navigate(PICK_FAVORITE_ROUTE) }
                 )
             }
+            composable(EDIT_PROFILE_ROUTE){
+                EditProfileScreen(
+                    navController = navController,
+                    profile = sampleProfile
+                )
+            }
             composable(PICK_FAVORITE_ROUTE) {
                 val favoritesVm: FavoritesViewModel = viewModel()
                 SearchTitleScreen(
@@ -340,7 +346,7 @@ fun CaughtupApp() {
                 arguments = listOf(navArgument("userKey") { type = NavType.StringType })
             ) { entry ->
                 val userKey = entry.arguments?.getString("userKey")
-                val isMine = userKey == sampleProfile.handle.removePrefix("@")
+                val isMine = userKey == "me"
                 if (isMine) {
                     val ratingsVm: RatingsViewModel = viewModel()
                     val ratedShows by ratingsVm.shows.collectAsState()

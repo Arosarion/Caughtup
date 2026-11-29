@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.caughtup.data.local.AppDatabase
+import com.example.caughtup.data.local.entity.User
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -31,4 +32,7 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
     ) { myList, completed, episodes, followers, following ->
         ProfileCounts(myList, completed, episodes, followers, following)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ProfileCounts())
+
+    val user: StateFlow<User?> = db.userDao().observeUser(USER).stateIn(viewModelScope,
+        SharingStarted.WhileSubscribed(5000), null)
 }
