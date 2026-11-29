@@ -55,6 +55,8 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.platform.LocalContext
+import com.example.caughtup.ui.components.showToast
 private val RATING_LABELS = listOf("Bad", "OK", "Good", "Great", "Perfect")
 
 // Reached by tapping a show card on the Shows tab (MediaKind.SHOW in TrackedMediaScreen).
@@ -75,6 +77,7 @@ fun EpisodeDetailScreen(
 
     val rating by vm.observeEpisodeRating(episode.routeKey).collectAsState(initial = null)
     val isWatched by vm.observeEpisodeWatched(episode.routeKey).collectAsState(initial = false)
+    val context = LocalContext.current
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
@@ -149,7 +152,10 @@ fun EpisodeDetailScreen(
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (isWatched) HighlightedColor.copy(alpha = 0.15f) else Color(0xFF000000))
                         .border(1.dp, Color.White, RoundedCornerShape(12.dp))
-                        .clickable { vm.toggleEpisodeFromDetail(episode.routeKey, !isWatched) }
+                        .clickable {
+                            vm.toggleEpisodeFromDetail(episode.routeKey, !isWatched)
+                            showToast(context, if (isWatched) "Episode unmarked" else "Episode marked as watched")
+                        }
                         .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
@@ -181,7 +187,10 @@ fun EpisodeDetailScreen(
                             label = label,
                             selected = rating == value,
                             modifier = Modifier.weight(1f)
-                        ) { vm.rateEpisodeFromDetail(episode.routeKey, if (rating == value) null else value) }
+                        ) {
+                            vm.rateEpisodeFromDetail(episode.routeKey, if (rating == value) null else value)
+                            showToast(context, if (rating == value) "Rating cleared" else "Rated $value/5")
+                        }
                     }
                 }
 

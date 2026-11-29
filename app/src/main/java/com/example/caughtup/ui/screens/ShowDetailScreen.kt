@@ -63,6 +63,10 @@ import com.example.caughtup.ui.theme.SecWordColor
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import com.example.caughtup.ui.components.MediaType
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import com.example.caughtup.ui.components.ConfirmDialog
+import com.example.caughtup.ui.components.showToast
 
 @Composable
 fun ShowDetailScreen(
@@ -96,9 +100,49 @@ fun ShowDetailScreen(
             show.episodes.firstOrNull { (selectedSeason to it.episodeNumber) !in watchedKeys }?.episodeNumber
         } else null
 
-    val onBookmarkTap: () -> Unit = { vm.toggleWatchlist(show, tvId, isInWatchlist) }
+    val context = LocalContext.current
+    var removeDialog by rememberSaveable { mutableStateOf(false) }
+    var unwatchDialog by rememberSaveable { mutableStateOf(false) }
+
+    val onBookmarkTap: () -> Unit = {
+        if (isInWatchlist) removeDialog = true
+        else {
+            vm.toggleWatchlist(show, tvId, false)
+            showToast(context, "Added \"${show.title}\" to Watchlist")
+        }
+    }
     val onMarkWatchedTap: () -> Unit = {
-        if (isWatched) vm.unmarkShowWatched(show, tvId) else vm.markShowWatched(show, tvId)
+        if (isWatched) unwatchDialog = true
+        else {
+            vm.markShowWatched(show, tvId)
+            showToast(context, "Marked \"${show.title}\" as watched")
+        }
+    }
+
+    if (removeDialog) {
+        ConfirmDialog(
+            title = "Remove from Watchlist?",
+            message = "Remove \"${show.title}\" from your watchlist? Your watched episodes will be cleared.",
+            onConfirm = {
+                vm.toggleWatchlist(show, tvId, true)
+                removeDialog = false
+                showToast(context, "Removed \"${show.title}\" from Watchlist")
+            },
+            onDismiss = { removeDialog = false }
+        )
+    }
+    if (unwatchDialog) {
+        ConfirmDialog(
+            title = "Unmark as watched?",
+            message = "\"${show.title}\" will go back to your watchlist and its watched episodes will be cleared.",
+            confirmText = "Unmark",
+            onConfirm = {
+                vm.unmarkShowWatched(show, tvId)
+                unwatchDialog = false
+                showToast(context, "Moved \"${show.title}\" back to Watchlist")
+            },
+            onDismiss = { unwatchDialog = false }
+        )
     }
 
     val favVm: FavoritesViewModel = viewModel()
@@ -165,6 +209,8 @@ fun ShowDetailScreen(
                                     posterUrl = show.heroUrl,
                                     currentlyFavorite = isFavorite
                                 )
+                                showToast(context, if (isFavorite)
+                                    "Removed from Favorites" else "Added to Favorites")
                             }
                         )
                         CircleIconButton(
@@ -321,6 +367,7 @@ fun ShowDetailScreen(
                 onClick = { navController.navigate(episodeDetailRoute(episode.routeKey)) },
                 onToggleWatched = {
                     vm.toggleEpisode(show, tvId, selectedSeason, episode.episodeNumber, !watched)
+                    showToast(context, if (watched) "Episode unmarked" else "Episode marked as watched")
                 }
             )
         }

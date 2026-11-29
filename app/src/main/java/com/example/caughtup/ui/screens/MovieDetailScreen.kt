@@ -60,10 +60,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.caughtup.data.local.entity.TitleStatus
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import com.example.caughtup.ui.components.MediaType
-import com.example.caughtup.ui.screens.RatingPill
+import com.example.caughtup.ui.components.showToast
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import com.example.caughtup.ui.components.ConfirmDialog
 
 @Composable
 fun MovieDetailScreen(
@@ -87,9 +88,26 @@ fun MovieDetailScreen(
     val isInWatchlist = tracked?.status == TitleStatus.WATCHLIST || tracked?.status == TitleStatus.WATCHING
     val isWatched = tracked?.status == TitleStatus.COMPLETED
     val myRating = tracked?.rating?.toInt()
+    val context = LocalContext.current
+    var removeDialog by rememberSaveable { mutableStateOf(false) }
     val onBookmarkTap: () -> Unit = {
-        if (isInWatchlist) vm.removeMovie(movieId)
-        else vm.saveMovie(movie, movieId, TitleStatus.WATCHLIST)
+        if (isInWatchlist) removeDialog = true
+        else {
+            vm.saveMovie(movie, movieId, TitleStatus.WATCHLIST)
+            showToast(context, "Added \"${movie.title}\" to Watchlist")
+        }
+    }
+    if (removeDialog) {
+        ConfirmDialog(
+            title = "Remove from Watchlist?",
+            message = "Remove \"${movie.title}\" from your watchlist?",
+            onConfirm = {
+                vm.removeMovie(movieId)
+                removeDialog = false
+                showToast(context, "Removed \"${movie.title}\" from Watchlist")
+            },
+            onDismiss = { removeDialog = false }
+        )
     }
     val favVm: FavoritesViewModel = viewModel()
     val isFavorite by favVm.isFavorite(movieId, MediaType.MOVIE).collectAsState(initial = false)
@@ -155,6 +173,8 @@ fun MovieDetailScreen(
                                     posterUrl = movie.heroUrl,
                                     currentlyFavorite = isFavorite
                                 )
+                                showToast(context, if (isFavorite) "Removed from Favorites"
+                                else "Added to Favorites")
                             }
                         )
                         CircleIconButton(
@@ -231,7 +251,9 @@ fun MovieDetailScreen(
                                 shape = RoundedCornerShape(12.dp)
                             ),
                         onClick = {
-                            vm.saveMovie(movie, movieId, if (isWatched) TitleStatus.WATCHLIST else TitleStatus.COMPLETED)
+                            vm.saveMovie(movie, movieId, if (isWatched) TitleStatus.WATCHLIST
+                            else TitleStatus.COMPLETED)
+                            showToast(context, if (isWatched) "Moved back to Watchlist" else "Marked as watched")
                         }
                     )
                 }
@@ -293,7 +315,10 @@ fun MovieDetailScreen(
                             label = label,
                             selected = myRating == value,
                             modifier = Modifier.weight(1f)
-                        ) { vm.rateMovie(movie, movieId, if (myRating == value) null else value) }
+                        ) {
+                            vm.rateMovie(movie, movieId, if (myRating == value) null else value)
+                            showToast(context, if (myRating == value) "Rating cleared" else "Rated $value/5")
+                        }
                     }
                 }
             }
