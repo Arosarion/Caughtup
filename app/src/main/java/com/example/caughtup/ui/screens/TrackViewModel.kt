@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import android.content.Context
+import kotlinx.coroutines.flow.first
 
 private const val USER = 1   // the single local user
 
@@ -37,6 +39,7 @@ class TrackViewModel(app: Application) : AndroidViewModel(app) {
     private val db = AppDatabase.get(app)
     private val dao = db.trackedTitleDao()
     private val progressDao = db.episodeProgressDao()
+    private val prefs = app.getSharedPreferences("caughtup_prefs", Context.MODE_PRIVATE)
 
     // ---------- SHOWS ----------
 
@@ -52,6 +55,7 @@ class TrackViewModel(app: Application) : AndroidViewModel(app) {
             rows.any { it.season == season && it.episode == episode }
         }
     }
+
 
     // Creates the row if the show isn't tracked yet, otherwise only changes its status.
     private suspend fun ensureTracked(show: ShowDetail, tvId: Int, status: TitleStatus) {
@@ -194,6 +198,35 @@ class TrackViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 Log.e("CU_TOGGLE", "rateEpisodeFromDetail failed", e)
+            }
+        }
+    }
+
+    // "Don't ask again for this show" is remembered on the device.
+    fun askAboutSkippedEpisodes(tvId: Int): Boolean =
+        !prefs.getBoolean("no_backfill_prompt_$tvId", false)
+
+    fun stopAskingAboutSkipped(tvId: Int) {
+        prefs.edit().putBoolean("no_backfill_prompt_$tvId", true).apply()
+    }
+
+    // Marks a set of episodes of one season as watched (existing ones and their ratings are left alone).
+    fun markEpisodesWatched(show: ShowDetail, tvId: Int, season: Int, episodes: List<Int>) {
+        viewModelScope.launch {
+            db.withTransaction {
+                val existing = progressDao.observeForShow(USER, tvId).first()
+                    .map { it.season to it.episode }.toSet()
+                val rows = episodes
+                    .filter { (season to it) !in existing }
+                    .map { EpisodeProgress(USER, tvId, season, it) }
+                progressDao.upsertAll(rows)
+                val watchedCount = progressDao.countForShow(USER, tvId)
+                val status = when {
+                    watchedCount == 0 -> TitleStatus.WATCHLIST
+                    show.episodeCount in 1..watchedCount -> TitleStatus.COMPLETED
+                    else -> TitleStatus.WATCHING
+                }
+                ensureTracked(show, tvId, status)
             }
         }
     }

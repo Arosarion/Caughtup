@@ -45,6 +45,7 @@ import com.example.caughtup.ui.components.ProfileAvatar
 import com.example.caughtup.ui.components.ProfileBanner
 import com.example.caughtup.ui.theme.HighlightedColor
 import com.example.caughtup.ui.theme.SecWordColor
+import com.example.caughtup.ui.components.showToast
 
 private val ErrorRed = Color(0xFFFF6B6B)
 
@@ -77,7 +78,7 @@ fun EditProfileScreen(
 
     val nameError = validateName(cleanName(name))
     val handleError = validateHandle(username)
-    val canSave = nameError == null && handleError == null && !saving
+    val canSave = !saving
 
     Column(
         modifier = Modifier
@@ -105,15 +106,21 @@ fun EditProfileScreen(
             TextButton(
                 enabled = canSave,
                 onClick = {
-                    saving = true
-                    formError = null
-                    vm.save(name, username, avatarUri, bannerUri) { result ->
-                        saving = false
-                        if (result.ok) {
-                            Toast.makeText(context, "Profile saved", Toast.LENGTH_SHORT).show()
-                            navController.popBackStack()
-                        } else {
-                            formError = result.handle ?: result.name ?: result.general
+                    val problem = nameError ?: handleError
+                    if (problem != null) {
+                        showToast(context, problem)
+                    } else {
+                        saving = true
+                        formError = null
+                        vm.save(name, username, avatarUri, bannerUri) { result ->
+                            saving = false
+                            if (result.ok) {
+                                showToast(context, "Profile saved")
+                                navController.popBackStack()
+                            } else {
+                                formError = result.handle ?: result.name ?: result.general
+                                formError?.let { showToast(context, it) }
+                            }
                         }
                     }
                 }
@@ -154,14 +161,24 @@ fun EditProfileScreen(
                 label = "Display name",
                 value = name,
                 error = nameError,
-                onValueChange = { name = it.take(30); formError = null }
+                onValueChange = {
+                    if (it.length > 30) showToast(context, "Names can be at most 30 characters")
+                    name = it.take(30)
+                    formError = null
+                }
             )
             ProfileTextField(
                 label = "Username",
                 value = username,
                 error = handleError,
-                onValueChange = {
-                    username = it.filter { c -> c.isLetterOrDigit() || c == '_' }.take(20)
+                onValueChange = { raw ->
+                    val cleaned = raw.filter { c -> c.isLetterOrDigit() || c == '_' }
+                    if (cleaned.length < raw.length) {
+                        showToast(context, "Usernames can only use letters, numbers and underscores")
+                    } else if (cleaned.length > 20) {
+                        showToast(context, "Usernames can be at most 20 characters")
+                    }
+                    username = cleaned.take(20)
                     formError = null
                 },
                 prefix = "@"

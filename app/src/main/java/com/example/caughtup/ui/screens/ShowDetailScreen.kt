@@ -67,6 +67,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import com.example.caughtup.ui.components.ConfirmDialog
 import com.example.caughtup.ui.components.showToast
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
 
 @Composable
 fun ShowDetailScreen(
@@ -94,14 +97,23 @@ fun ShowDetailScreen(
     val isInWatchlist = satus == TitleStatus.WATCHLIST || satus == TitleStatus.WATCHING
     val isWatched = satus == TitleStatus.COMPLETED
 
-    // The first episode of the shown season that isn't watched yet gets the blue "Next Up" border.
+    // Next Up = the first unwatched episode AFTER the furthest one you've watched.
     val nextUpNumber: Int? =
         if (isInWatchlist && !isWatched) {
-            show.episodes.firstOrNull { (selectedSeason to it.episodeNumber) !in watchedKeys }?.episodeNumber
+            val last = watchedKeys.maxWithOrNull(compareBy({ it.first }, { it.second }))
+            when {
+                last == null -> show.episodes.firstOrNull()?.episodeNumber
+                selectedSeason < last.first -> null
+                selectedSeason == last.first ->
+                    show.episodes.firstOrNull { it.episodeNumber > last.second }?.episodeNumber
+                selectedSeason == last.first + 1 -> show.episodes.firstOrNull()?.episodeNumber
+                else -> null
+            }
         } else null
 
     val context = LocalContext.current
     var removeDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingEpisode by rememberSaveable { mutableStateOf<Int?>(null) }
     var unwatchDialog by rememberSaveable { mutableStateOf(false) }
 
     val onBookmarkTap: () -> Unit = {
@@ -142,6 +154,49 @@ fun ShowDetailScreen(
                 showToast(context, "Moved \"${show.title}\" back to Watchlist")
             },
             onDismiss = { unwatchDialog = false }
+        )
+    }
+
+    pendingEpisode?.let { ep ->
+        val missing = show.episodes.map { it.episodeNumber }
+            .filter { it < ep && (selectedSeason to it) !in watchedKeys }
+        AlertDialog(
+            onDismissRequest = { pendingEpisode = null },
+            title = { Text("Mark earlier episodes?") },
+            text = {
+                Column {
+                    Text(
+                        "You have ${missing.size} unmarked episode${if (missing.size == 1) "" else "s"} " +
+                                "before E$ep. Mark them as watched too?"
+                    )
+                    TextButton(onClick = {
+                        vm.stopAskingAboutSkipped(tvId)
+                        vm.toggleEpisode(show, tvId, selectedSeason, ep, true)
+                        pendingEpisode = null
+                        showToast(context, "Marked E$ep. We won't ask again for this show.")
+                    },
+                        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF2F6F9F))
+                    ) { Text("No, and don't ask again for this show") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.markEpisodesWatched(show, tvId, selectedSeason, missing + ep)
+                    pendingEpisode = null
+                    showToast(context, "Marked ${missing.size + 1} episodes as watched")
+                },
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF2F6F9F))
+                ) { Text("Mark all") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    vm.toggleEpisode(show, tvId, selectedSeason, ep, true)
+                    pendingEpisode = null
+                    showToast(context, "Episode marked as watched")
+                },
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF2F6F9F))
+                ) { Text("Just this one") }
+            }
         )
     }
 
@@ -366,8 +421,16 @@ fun ShowDetailScreen(
                 isNextUp = episode.episodeNumber == nextUpNumber,
                 onClick = { navController.navigate(episodeDetailRoute(episode.routeKey)) },
                 onToggleWatched = {
-                    vm.toggleEpisode(show, tvId, selectedSeason, episode.episodeNumber, !watched)
-                    showToast(context, if (watched) "Episode unmarked" else "Episode marked as watched")
+                    val hasSkipped = show.episodes.any {
+                        it.episodeNumber < episode.episodeNumber &&
+                                (selectedSeason to it.episodeNumber) !in watchedKeys
+                    }
+                    if (!watched && hasSkipped && vm.askAboutSkippedEpisodes(tvId)) {
+                        pendingEpisode = episode.episodeNumber
+                    } else {
+                        vm.toggleEpisode(show, tvId, selectedSeason, episode.episodeNumber, !watched)
+                        showToast(context, if (watched) "Episode unmarked" else "Episode marked as watched")
+                    }
                 }
             )
         }
