@@ -82,7 +82,6 @@ app/src/main/java/com/example/caughtup/
 
 The app reads the key through `build.gradle.kts` at build time. Without a key it still launches, but no data loads.
 
-> **Course submission:** the submitted zip already includes a `local.properties` with a key, plus a prebuilt APK. See `README_SUBMISSION.md` for run instructions and where each assignment requirement is implemented.
 
 ## Data model
 ---
